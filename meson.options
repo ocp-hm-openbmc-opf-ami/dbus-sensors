@@ -17,6 +17,12 @@ option(
     description: 'Enable CPU sensor.',
 )
 option(
+    'amd-cpu',
+    type: 'feature',
+    value: 'disabled',
+    description: 'Enable AMD CPU/DIMM power sensor (SB-RMI).',
+)
+option(
     'exit-air',
     type: 'feature',
     value: 'enabled',
@@ -83,12 +89,6 @@ option(
     description: 'Enable External sensor.',
 )
 option(
-    'powerunit',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable powerunit status sensor.',
-)
-option(
     'digital',
     type: 'feature',
     value: 'disabled',
@@ -106,60 +106,6 @@ option(
     type: 'feature',
     value: 'disabled',
     description: 'Enables Sensor override feature without any check.',
-)
-option(
-    'procstatus',
-    type: 'feature',
-    value: 'enabled',
-    description: 'Enable processor status sensor.',
-)
-option(
-    'system',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable system sensor watchdog2 status.',
-)
-option(
-    'acpisystem',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable acpi system status sensor.',
-)
-option(
-    'psustatus',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable PSU Status sensor.',
-)
-option(
-    'osstatus',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable OS Critical sensor.',
-)
-option(
-    'logstatus',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable Event Logging sensor.',
-)
-option(
-    'batterystatus',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable Battery sensor.',
-)
-option(
-    'acpidevice',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable acpi device status sensor.',
-)
-option(
-    'bmc-firmware-health',
-    type: 'feature',
-    value: 'disabled',
-    description: 'Enable Event Logging sensor.',
 )
 option(
     'damaged-sensor',

@@ -457,6 +457,7 @@ APISensorDiscrete::APISensorDiscrete(
     const std::string& sensorTypePathOverride,
     const bool sensorProvidesProbeInterface,
     const std::vector<std::string>& sensorStates,
+    uint16_t sensorAssertionEventMask, uint16_t sensorDeassertionEventMask,
     const std::string& sensorInitFuncName, std::optional<uint8_t> sensorSDRType,
     const std::string& sensorReadFuncName,
     const std::string& sensorWriteFuncName,
@@ -473,6 +474,8 @@ APISensorDiscrete::APISensorDiscrete(
     typePathOverride(sensorTypePathOverride),
     providesProbeInterface(sensorProvidesProbeInterface),
     probeName(escapeName(sensorName)), states(sensorStates),
+    assertionEventMask(sensorAssertionEventMask),
+    deassertionEventMask(sensorDeassertionEventMask),
     initFuncName(sensorInitFuncName), readFuncName(sensorReadFuncName),
     writeFuncName(sensorWriteFuncName), infoFuncName(sensorInfoFuncName),
     infoFuncCallState(sensorInfoFuncCallState),
@@ -791,6 +794,8 @@ void APISensorDiscrete::performRead(void)
                     std::cout << objType << ": " << name << ":" << readFuncName
                               << " returned: NaN" << std::endl;
                 }
+                startMonitor();
+                return;
             }
             else
             {
@@ -837,7 +842,8 @@ void APISensorDiscrete::performRead(void)
                 for (auto i = 0; i < 16; i++)
                 {
                     // Have we asserted any state bits?
-                    if ((newstate & (1 << i)) && !(laststate & (1 << i)))
+                    if ((newstate & (1 << i)) && !(laststate & (1 << i)) &&
+                        (assertionEventMask & (1 << i)))
                     {
                         assertionsOccurred.push_back(
                             std::make_pair((1 << i), i));
@@ -928,10 +934,15 @@ void APISensorDiscrete::performRead(void)
                         // If we have an InfoFunction and and the current sensor
                         // state matches the state needed for InfoFunction to be
                         // called...
+                        bool infoIsNegated = (!infoFuncCallState.empty() &&
+                                              infoFuncCallState[0] == '!');
+                        std::string infoMatchState =
+                            infoIsNegated ? infoFuncCallState.substr(1)
+                                          : infoFuncCallState;
                         if (infoFunction != nullptr && !infoFuncName.empty() &&
-                            ((infoFuncCallState == stateStr) ||
-                             (boost::to_lower_copy(infoFuncCallState) ==
-                              "any")))
+                            !infoIsNegated &&
+                            ((infoMatchState == stateStr) ||
+                             (boost::to_lower_copy(infoMatchState) == "any")))
                         {
                             std::map<std::string, InfoVariantType> info;
                             int infoFuncError;
@@ -1012,7 +1023,8 @@ void APISensorDiscrete::performRead(void)
                 for (auto i = 0; i < 16; i++)
                 {
                     // Have we deasserted any state bits?
-                    if ((laststate & (1 << i)) && !(newstate & (1 << i)))
+                    if ((laststate & (1 << i)) && !(newstate & (1 << i)) &&
+                        (deassertionEventMask & (1 << i)))
                     {
                         deassertionsOccurred.push_back(
                             std::make_pair((1 << i), i));
@@ -1126,6 +1138,82 @@ void APISensorDiscrete::performRead(void)
                                 }
                                 addSelEntry(dbusConnection, logData, eventData,
                                             assert, sensorNumber, addData);
+
+                                bool infoIsNegated =
+                                    (!infoFuncCallState.empty() &&
+                                     infoFuncCallState[0] == '!');
+                                std::string infoMatchState =
+                                    infoIsNegated ? infoFuncCallState.substr(1)
+                                                  : infoFuncCallState;
+                                if (infoFunction != nullptr &&
+                                    !infoFuncName.empty() &&
+                                    ((infoIsNegated &&
+                                      infoMatchState == stateStr) ||
+                                     (boost::to_lower_copy(infoMatchState) ==
+                                      "any")))
+                                {
+                                    std::map<std::string, InfoVariantType> info;
+                                    int infoFuncError = -1;
+                                    try
+                                    {
+                                        infoFuncError =
+                                            infoFunction(name, &info);
+                                    }
+                                    catch (std::exception& e)
+                                    {
+                                        std::cerr << objType << ": " << name
+                                                  << ": InfoFunction failed! "
+                                                  << e.what() << std::endl;
+                                    }
+                                    if (!infoFuncError)
+                                    {
+                                        if (!infoInterface)
+                                        {
+                                            infoInterface =
+                                                objServer.add_interface(
+                                                    objectPath,
+                                                    "xyz.openbmc_project."
+                                                    "Sensor.Info");
+                                            for (auto [key, val] : info)
+                                            {
+                                                if (debugShowReading)
+                                                {
+                                                    std::cout
+                                                        << objType << ": "
+                                                        << name
+                                                        << ": Creating info"
+                                                        << " property " << key
+                                                        << std::endl;
+                                                }
+                                                infoPropertyMap[key] = val;
+                                                registerInfoPropertyVariant(
+                                                    objType, name, key, val,
+                                                    infoInterface,
+                                                    infoPropertyMap);
+                                            }
+                                            if (!infoInterface->initialize())
+                                            {
+                                                std::cerr
+                                                    << objType << ": " << name
+                                                    << ": error initializing"
+                                                    << " info interface\n";
+                                            }
+                                        }
+                                        else
+                                        {
+                                            for (auto [key, val] : info)
+                                            {
+                                                infoPropertyMap[key] = val;
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        std::cerr << objType << ": " << name
+                                                  << ": InfoFunction failed!"
+                                                  << std::endl;
+                                    }
+                                }
                             }
                             break;
                         }

@@ -63,6 +63,17 @@ test(
 )
 
 test(
+    'test_amdcpusensor_config',
+    executable(
+        'test_amdcpusensor_config',
+        'test_AmdCpuSensorConfig.cpp',
+        dependencies: ut_deps_list,
+        implicit_include_directories: false,
+        include_directories: src_inc,
+    ),
+)
+
+test(
     'MCTPReactor',
     executable(
         'test_MCTPReactor',

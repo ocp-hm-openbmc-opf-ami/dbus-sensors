@@ -1,0 +1,14 @@
+if not get_option('amd-cpu').allowed()
+    subdir_done()
+endif
+
+executable(
+    'amdcpusensor',
+    'AmdCpuSensorMain.cpp',
+    'AmdCpuSensor.cpp',
+    'AmdCpuDeviceReader.cpp',
+    dependencies: [default_deps, thresholds_dep, utils_dep],
+    include_directories: src_inc,
+    install: true,
+    install_dir: '/usr/libexec/dbus-sensors',
+)
