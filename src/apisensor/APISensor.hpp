@@ -219,7 +219,6 @@ class APISensorDiscrete :
         {0x6f, 0x09}, // Power Unit
         {0x6f, 0x0c}, // Memory
         {0x6f, 0x0d}, // Drive Bay
-        {0x6f, 0x10}, // Event Logging
         {0x6f, 0x11}, // Watchdog
         {0x6f, 0x13}, // Citical Interript
         {0x6f, 0x19}, // Chip Set
