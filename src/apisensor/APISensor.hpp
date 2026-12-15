@@ -141,6 +141,7 @@ class APISensorDiscrete :
         const std::string& sensorTypePathOverride,
         const bool sensorProvidesProbeInterface,
         const std::vector<std::string>& sensorStates,
+        uint16_t sensorAssertionEventMask, uint16_t sensorDeassertionEventMask,
         const std::string& sensorInitFuncName,
         std::optional<uint8_t> sensorSDRType,
         const std::string& sensorReadFuncName,
@@ -191,6 +192,8 @@ class APISensorDiscrete :
     std::string probeName;  // Storage container for ProbeName property
     std::string probeState; // Storage container for ProbeState property
     std::vector<std::string> states;
+    uint16_t assertionEventMask;
+    uint16_t deassertionEventMask;
     std::string initFuncName;
     std::string readFuncName;
     std::string writeFuncName;
@@ -216,14 +219,14 @@ class APISensorDiscrete :
         {0x6f, 0x09}, // Power Unit
         {0x6f, 0x0c}, // Memory
         {0x6f, 0x0d}, // Drive Bay
-        {0x6f, 0x10}, // Event Logging
         {0x6f, 0x11}, // Watchdog
         {0x6f, 0x13}, // Citical Interript
         {0x6f, 0x19}, // Chip Set
         {0x6f, 0x1b}, // Cable / Interconnect
         {0x6f, 0x21}, // Slot / Connector
         {0x6f, 0x28}, // Management Subsystem Health
-        {0x6f, 0x29}  // Battery
+        {0x6f, 0x29}, // Battery
+        {0x70, 0xC0}  // OEM Discrete / OEM Sensor Type (e.g. Status2)
     };
 };
 

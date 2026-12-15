@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <gmock/gmock.h>
@@ -117,15 +118,13 @@ TEST_F(MCTPReactorFixture, manageMockDevice)
         assoc,
         disassociate("/au/com/codeconstruct/mctp1/networks/1/endpoints/9"));
 
-    EXPECT_CALL(*endpoint, remove()).WillOnce(testing::Invoke([&]() {
+    EXPECT_CALL(*endpoint, remove()).WillOnce([&]() {
         removeHandler(endpoint);
-    }));
+    });
     EXPECT_CALL(*endpoint, subscribe(testing::_, testing::_, testing::_))
         .WillOnce(testing::SaveArg<2>(&removeHandler));
 
-    EXPECT_CALL(*device, remove()).WillOnce(testing::Invoke([&]() {
-        endpoint->remove();
-    }));
+    EXPECT_CALL(*device, remove()).WillOnce([&]() { endpoint->remove(); });
     EXPECT_CALL(*device, setup(testing::_))
         .WillOnce(testing::InvokeArgument<0>(std::error_code(), endpoint));
 
@@ -146,15 +145,13 @@ TEST_F(MCTPReactorFixture, manageMockDeviceDeferredSetup)
         assoc,
         disassociate("/au/com/codeconstruct/mctp1/networks/1/endpoints/9"));
 
-    EXPECT_CALL(*endpoint, remove()).WillOnce(testing::Invoke([&]() {
+    EXPECT_CALL(*endpoint, remove()).WillOnce([&]() {
         removeHandler(endpoint);
-    }));
+    });
     EXPECT_CALL(*endpoint, subscribe(testing::_, testing::_, testing::_))
         .WillOnce(testing::SaveArg<2>(&removeHandler));
 
-    EXPECT_CALL(*device, remove()).WillOnce(testing::Invoke([&]() {
-        endpoint->remove();
-    }));
+    EXPECT_CALL(*device, remove()).WillOnce([&]() { endpoint->remove(); });
     EXPECT_CALL(*device, setup(testing::_))
         .WillOnce(testing::InvokeArgument<0>(
             std::make_error_code(std::errc::permission_denied), endpoint))
@@ -246,13 +243,9 @@ TEST_F(MCTPReactorFixture, gracefulRemoveOfRecovered)
         .Times(2)
         .WillRepeatedly(testing::SaveArg<2>(&removeHandler));
 
-    EXPECT_CALL(*endpoint, remove).WillOnce(testing::Invoke([&]() {
-        removeHandler(endpoint);
-    }));
+    EXPECT_CALL(*endpoint, remove).WillOnce([&]() { removeHandler(endpoint); });
 
-    EXPECT_CALL(*device, remove).WillOnce(testing::Invoke([&]() {
-        endpoint->remove();
-    }));
+    EXPECT_CALL(*device, remove).WillOnce([&]() { endpoint->remove(); });
 
     EXPECT_CALL(*device, setup(testing::_))
         .Times(2)
@@ -442,9 +435,9 @@ TEST_F(MCTPReactorFixture, removingFromPending)
         .WillRepeatedly(testing::SaveArg<2>(&removeHandler));
     EXPECT_CALL(*device, setup(testing::_))
         .WillOnce(testing::InvokeArgument<0>(std::error_code(), endpoint));
-    EXPECT_CALL(*device, remove).Times(1).WillOnce(testing::Invoke([&]() {
+    EXPECT_CALL(*device, remove).Times(1).WillOnce([&]() {
         endpoint->remove();
-    }));
+    });
     // Enter Assigned
     reactor->manageMCTPDevice("/test", device);
     // Enter Removing
@@ -480,9 +473,7 @@ TEST(MCTPReactor, replaceConfiguration)
         .WillRepeatedly(testing::Return("mock endpoint: initial"));
     EXPECT_CALL(*iep, eid()).WillRepeatedly(testing::Return(9));
     EXPECT_CALL(*iep, network()).WillRepeatedly(testing::Return(1));
-    EXPECT_CALL(*iep, remove()).WillOnce(testing::Invoke([&]() {
-        removeHandler(iep);
-    }));
+    EXPECT_CALL(*iep, remove()).WillOnce([&]() { removeHandler(iep); });
     EXPECT_CALL(*iep, subscribe(testing::_, testing::_, testing::_))
         .WillOnce(testing::SaveArg<2>(&removeHandler));
 
@@ -492,9 +483,7 @@ TEST(MCTPReactor, replaceConfiguration)
     EXPECT_CALL(*idev, id()).WillRepeatedly(testing::Return(0UL));
     EXPECT_CALL(*idev, setup(testing::_))
         .WillOnce(testing::InvokeArgument<0>(std::error_code(), iep));
-    EXPECT_CALL(*idev, remove()).WillOnce(testing::Invoke([&]() {
-        iep->remove();
-    }));
+    EXPECT_CALL(*idev, remove()).WillOnce([&]() { iep->remove(); });
 
     EXPECT_CALL(*iep, device()).WillRepeatedly(testing::Return(idev));
 
@@ -503,9 +492,7 @@ TEST(MCTPReactor, replaceConfiguration)
         .WillRepeatedly(testing::Return("mock endpoint: replacement"));
     EXPECT_CALL(*rep, eid()).WillRepeatedly(testing::Return(9));
     EXPECT_CALL(*rep, network()).WillRepeatedly(testing::Return(1));
-    EXPECT_CALL(*rep, remove()).WillOnce(testing::Invoke([&]() {
-        removeHandler(rep);
-    }));
+    EXPECT_CALL(*rep, remove()).WillOnce([&]() { removeHandler(rep); });
     EXPECT_CALL(*rep, subscribe(testing::_, testing::_, testing::_))
         .WillOnce(testing::SaveArg<2>(&removeHandler));
 
@@ -515,9 +502,7 @@ TEST(MCTPReactor, replaceConfiguration)
     EXPECT_CALL(*rdev, id()).WillRepeatedly(testing::Return(0UL));
     EXPECT_CALL(*rdev, setup(testing::_))
         .WillOnce(testing::InvokeArgument<0>(std::error_code(), rep));
-    EXPECT_CALL(*rdev, remove()).WillOnce(testing::Invoke([&]() {
-        rep->remove();
-    }));
+    EXPECT_CALL(*rdev, remove()).WillOnce([&]() { rep->remove(); });
 
     EXPECT_CALL(*rep, device()).WillRepeatedly(testing::Return(rdev));
 
@@ -607,4 +592,96 @@ TEST(MCTPReactor, manageMockDeviceDelayedSetup)
     EXPECT_EQ(wdev.use_count(), 0);
     EXPECT_EQ(wep.use_count(), 0);
     reactor->tick();
+}
+
+TEST_F(MCTPReactorFixture, connectivityEventsForwarded)
+{
+    MCTPEndpoint::Event degraded;
+    MCTPEndpoint::Event available;
+    MCTPEndpoint::Event removed;
+
+    EXPECT_CALL(assoc, associate(testing::_, testing::_));
+    EXPECT_CALL(assoc, disassociate(testing::_));
+    EXPECT_CALL(*endpoint, subscribe(testing::_, testing::_, testing::_))
+        .WillOnce([&](MCTPEndpoint::Event&& d, MCTPEndpoint::Event&& a,
+                      MCTPEndpoint::Event&& r) {
+            degraded = std::move(d);
+            available = std::move(a);
+            removed = std::move(r);
+        });
+    EXPECT_CALL(*device, setup(testing::_))
+        .WillOnce(testing::InvokeArgument<0>(std::error_code(), endpoint));
+    EXPECT_CALL(*device, remove()).WillOnce([&]() { removed(endpoint); });
+
+    reactor->manageMCTPDevice("/test", device);
+    ASSERT_TRUE(degraded);
+    ASSERT_TRUE(available);
+    degraded(endpoint);
+    available(endpoint);
+    reactor->unmanageMCTPDevice("/test");
+}
+
+TEST_F(MCTPReactorFixture, subscribeFailureQuarantinesDevice)
+{
+    EXPECT_CALL(*endpoint, subscribe(testing::_, testing::_, testing::_))
+        .WillOnce(testing::Throw(MCTPException("subscribe failed")));
+    EXPECT_CALL(*device, setup(testing::_))
+        .WillOnce(testing::InvokeArgument<0>(std::error_code(), endpoint));
+
+    // Tracking fails, so the device is quarantined; unmanaging a
+    // quarantined device is a no-op.
+    reactor->manageMCTPDevice("/test", device);
+    reactor->tick();
+    reactor->unmanageMCTPDevice("/test");
+}
+
+TEST_F(MCTPReactorFixture, quarantinedSetupFailureTerminates)
+{
+    std::function<void(const std::error_code&,
+                       const std::shared_ptr<MCTPEndpoint>&)>
+        added;
+    EXPECT_CALL(*device, setup(testing::_)).WillOnce([&added](auto&& cb) {
+        added = std::move(cb);
+    });
+
+    // Enter Assigning, then Quarantine by unmanaging before setup completes.
+    reactor->manageMCTPDevice("/test", device);
+    reactor->unmanageMCTPDevice("/test");
+
+    // The deferred setup fails, which terminates the quarantined device.
+    ASSERT_TRUE(added);
+    added(std::make_error_code(std::errc::no_such_device), nullptr);
+    reactor->tick();
+}
+
+TEST_F(MCTPReactorFixture, setupCompletesAfterReactorDestroyed)
+{
+    std::function<void(const std::error_code&,
+                       const std::shared_ptr<MCTPEndpoint>&)>
+        added;
+    EXPECT_CALL(*device, setup(testing::_)).WillOnce([&added](auto&& cb) {
+        added = std::move(cb);
+    });
+
+    reactor->manageMCTPDevice("/test", device);
+    reactor.reset();
+
+    ASSERT_TRUE(added);
+    added(std::error_code(), endpoint);
+}
+
+TEST_F(MCTPReactorFixture, endpointRemovedAfterReactorDestroyed)
+{
+    MCTPEndpoint::Event removed;
+    EXPECT_CALL(assoc, associate(testing::_, testing::_));
+    EXPECT_CALL(*endpoint, subscribe(testing::_, testing::_, testing::_))
+        .WillOnce(testing::SaveArg<2>(&removed));
+    EXPECT_CALL(*device, setup(testing::_))
+        .WillOnce(testing::InvokeArgument<0>(std::error_code(), endpoint));
+
+    reactor->manageMCTPDevice("/test", device);
+    reactor.reset();
+
+    ASSERT_TRUE(removed);
+    removed(endpoint);
 }

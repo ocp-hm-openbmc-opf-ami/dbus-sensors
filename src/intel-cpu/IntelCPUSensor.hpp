@@ -75,6 +75,8 @@ class IntelCPUSensor :
     size_t pollTime{IntelCPUSensor::sensorPollMs};
     bool loggedInterfaceDown = false;
     uint8_t minMaxReadCounter{0};
+    static constexpr uint8_t maxCapThresholdRetries = 60;
+    uint8_t capThresholdRetries{maxCapThresholdRetries};
     int fd{};
     unsigned int scaleFactor = 1;
     void handleResponse(const boost::system::error_code& err);

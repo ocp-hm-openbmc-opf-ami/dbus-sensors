@@ -113,13 +113,13 @@ T getValueFromConfiguration(
                 value = std::visit(VariantToStringArrayVisitor(),
                                    configFound->second);
                 if (value.size() <
-                    2) // Need at least 2 states for discrete sensors
+                    1) // Need at least 1 state for discrete sensors
                 {
                     if constexpr (debug)
                     {
                         std::cerr
                             << debugMsgPrefix << configKey
-                            << " must define at least two states for descrete sensor "
+                            << " must define at least one state for discrete sensor "
                             << interfacePath << "\n";
                     }
                     value.clear(); // return empty vector
@@ -326,6 +326,23 @@ void createSensors(
             // PowerState is optional parameter
             PowerState readPowerState = getPowerState(baseConfigMap);
 
+            uint16_t sensorAssertionEventMask = 0xFFFF;
+            uint16_t sensorDeassertionEventMask = 0xFFFF;
+            double maskVal = getValueFromConfiguration<double>(
+                "AssertionEventMask", interfacePath, baseConfigMap, found,
+                valid);
+            if (found && valid)
+            {
+                sensorAssertionEventMask = static_cast<uint16_t>(maskVal);
+            }
+            maskVal = getValueFromConfiguration<double>(
+                "DeassertionEventMask", interfacePath, baseConfigMap, found,
+                valid);
+            if (found && valid)
+            {
+                sensorDeassertionEventMask = static_cast<uint16_t>(maskVal);
+            }
+
             // sensornumber is optional parameter
             uint64_t sensorNumber = defaultSensorNumber;
             uint8_t lun = defaultLun;
@@ -458,10 +475,14 @@ void createSensors(
                     if (boost::to_lower_copy(sensorInfoFuncCallState) != "any")
                     {
                         // Confirm sensorInfoFuncCallState is one the values in
-                        // sensorStates
-                        auto it =
-                            std::find(sensorStates.begin(), sensorStates.end(),
-                                      sensorInfoFuncCallState);
+                        // sensorStates. A leading '!' selects deassertion.
+                        std::string stateToFind = sensorInfoFuncCallState;
+                        if (!stateToFind.empty() && stateToFind[0] == '!')
+                        {
+                            stateToFind = stateToFind.substr(1);
+                        }
+                        auto it = std::find(sensorStates.begin(),
+                                            sensorStates.end(), stateToFind);
                         if (it == sensorStates.end())
                         {
                             std::cout
@@ -513,6 +534,7 @@ void createSensors(
                         sensorEventReadingType, sensorTypeCode, sensorEntityId,
                         sensorEntityInstance, sensorTypePathOverride,
                         sensorProvidesProbeInterface, sensorStates,
+                        sensorAssertionEventMask, sensorDeassertionEventMask,
                         sensorInitFuncName, sensorSDRType, sensorReadFuncName,
                         sensorWriteFuncName, sensorInfoFuncName,
                         sensorInfoFuncCallState,

@@ -1,0 +1,14 @@
+[Unit]
+Description=AMD CPU and DIMM Power and Temperature Sensor
+Requires=xyz.openbmc_project.EntityManager.service
+After=xyz.openbmc_project.EntityManager.service
+
+[Service]
+Type=dbus
+BusName=xyz.openbmc_project.AmdCpuSensor
+Restart=always
+RestartSec=5
+ExecStart=/usr/libexec/dbus-sensors/amdcpusensor
+
+[Install]
+WantedBy=multi-user.target

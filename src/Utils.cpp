@@ -39,14 +39,17 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <regex>
 #include <set>
@@ -55,6 +58,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -78,52 +82,132 @@ static std::unique_ptr<sdbusplus::bus::match_t> postMatch = nullptr;
 static std::unique_ptr<sdbusplus::bus::match_t> chassisMatch = nullptr;
 
 #ifdef FEATURE_APISENSOR_SUPPORT
+
+struct SelRequest
+{
+    std::vector<std::string> logData;
+    std::vector<uint8_t> eventData;
+    bool assert;
+    uint16_t sensorNumber;
+    AdditionalData addData;
+};
+
+class SelWorker
+{
+  public:
+    static SelWorker& instance()
+    {
+        static SelWorker worker;
+        return worker;
+    }
+
+    void enqueue(const std::vector<std::string>& logData,
+                 const std::vector<uint8_t>& eventData, bool assert,
+                 uint16_t sensorNumber, const AdditionalData& addData)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            queue.push_back(
+                {logData, eventData, assert, sensorNumber, addData});
+        }
+        condition.notify_one();
+    }
+
+  private:
+    SelWorker()
+    {
+        std::thread([this]() { run(); }).detach();
+    }
+
+    void run()
+    {
+        boost::asio::io_context io;
+        std::shared_ptr<sdbusplus::asio::connection> connection;
+        try
+        {
+            connection = std::make_shared<sdbusplus::asio::connection>(io);
+        }
+        catch (const std::exception& error)
+        {
+            std::cerr << "SEL worker failed to connect to D-Bus: "
+                      << error.what() << '\n';
+            return;
+        }
+
+        for (;;)
+        {
+            SelRequest request;
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                condition.wait(lock, [this]() { return !queue.empty(); });
+                request = std::move(queue.front());
+                queue.pop_front();
+            }
+
+            const std::string& sensorName = request.logData[0];
+            const std::string& eventName = request.logData[1];
+            const std::string& sensorPath = request.logData[2];
+            std::string redfishId = sensorName + " logged a " + eventName;
+            AdditionalData selAddData = std::move(request.addData);
+            selAddData["SENSOR_NUM"] = std::to_string(request.sensorNumber);
+
+            try
+            {
+                auto method = connection->new_method_call(
+                    ipmiService, ipmiObjPath, ipmiIntf, ipmiSelAddMethod);
+                method.append(redfishId, sensorPath, request.eventData,
+                              request.assert, selBMCGenID, selAddData);
+                connection->call(method);
+            }
+            catch (const sdbusplus::exception_t& error)
+            {
+                std::cerr << "Error adding SEL Event for " << sensorPath << ": "
+                          << error.what() << '\n';
+                std::string errorName(error.name() ? error.name() : "");
+                if (errorName.find("Timeout") != std::string::npos)
+                {
+                    try
+                    {
+                        connection =
+                            std::make_shared<sdbusplus::asio::connection>(io);
+                    }
+                    catch (const std::exception& reconnectError)
+                    {
+                        std::cerr << "SEL worker reconnect failed: "
+                                  << reconnectError.what() << '\n';
+                    }
+                }
+            }
+            catch (const std::exception& error)
+            {
+                std::cerr << "SEL worker exception: " << error.what() << '\n';
+                try
+                {
+                    connection =
+                        std::make_shared<sdbusplus::asio::connection>(io);
+                }
+                catch (const std::exception& reconnectError)
+                {
+                    std::cerr << "SEL worker reconnect failed: "
+                              << reconnectError.what() << '\n';
+                }
+            }
+        }
+    }
+
+    std::mutex mutex;
+    std::condition_variable condition;
+    std::deque<SelRequest> queue;
+};
+
 void addSelEntry(
     [[maybe_unused]] std::shared_ptr<sdbusplus::asio::connection>& conn,
     const std::vector<std::string>& logData,
     const std::vector<uint8_t>& eventData, bool assert, uint16_t sensorNumber,
     const AdditionalData addData)
 {
-    // Create a new thread with new io_context to handle the SEL logging
-    // to avoid blocking the reactor main thread and causing dbus timeouts.
-    std::thread([logData, eventData, assert, addData, sensorNumber]() {
-        try
-        {
-            boost::asio::io_context addSelEntryIoContext;
-            auto conn = std::make_shared<sdbusplus::asio::connection>(
-                addSelEntryIoContext);
-
-            const std::string sensorName = logData[0];
-            const std::string eventName = logData[1];
-            const std::string sensorPath = logData[2];
-            std::string redfishId = sensorName + " logged a " + eventName;
-
-            // Add sensor number to additional data
-            AdditionalData selAddData = addData;
-            selAddData["SENSOR_NUM"] = std::to_string(sensorNumber);
-
-            // Log SEL event
-            auto method = conn->new_method_call(ipmiService, ipmiObjPath,
-                                                ipmiIntf, ipmiSelAddMethod);
-            method.append(redfishId, sensorPath, eventData, assert, selBMCGenID,
-                          selAddData);
-            try
-            {
-                auto reply = conn->call(method);
-            }
-            catch (sdbusplus::exception_t&)
-            {
-                std::cerr << "Error adding SEL Event for " << sensorPath
-                          << "\n";
-                return;
-            }
-        }
-        catch (const std::exception& e)
-        {
-            std::cerr << "Error (exception) adding SEL Event:" << e.what()
-                      << '\n';
-        }
-    }).detach();
+    SelWorker::instance().enqueue(logData, eventData, assert, sensorNumber,
+                                  addData);
 }
 #else
 void addSelEntry(std::shared_ptr<sdbusplus::asio::connection>& conn,
