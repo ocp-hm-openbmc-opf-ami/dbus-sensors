@@ -496,6 +496,62 @@ void IntelCPUSensor::handleResponse(const boost::system::error_code& err)
                 }
                 privTcontrol = gTcontrol;
             }
+
+            // Power-cap sensors derive their upper-warning threshold from the
+            // hwmon "cap_max" attribute, read once at sensor creation. When
+            // PECI/hwmon is not yet ready at boot that read fails and
+            // WarningHigh stays NaN. These sensors have no Tcontrol, so the
+            // refresh above never runs for them; re-parse here until a finite
+            // threshold becomes available.
+            if (capThresholdRetries > 0)
+            {
+                if (auto fileParts = splitFileName(path))
+                {
+                    auto& [capType, capNr, capItem] = *fileParts;
+                    if (capItem == "cap")
+                    {
+                        bool needsRefresh = thresholds.empty();
+                        for (const auto& th : thresholds)
+                        {
+                            if (!std::isfinite(th.value))
+                            {
+                                needsRefresh = true;
+                            }
+                        }
+                        if (!needsRefresh)
+                        {
+                            capThresholdRetries = 0;
+                        }
+                        else
+                        {
+                            --capThresholdRetries;
+                            std::vector<thresholds::Threshold> newThresholds;
+                            parseThresholdsFromAttr_CPU(newThresholds, path,
+                                                        scaleFactor, dtsOffset);
+                            bool hasFinite = false;
+                            for (const auto& th : newThresholds)
+                            {
+                                if (std::isfinite(th.value))
+                                {
+                                    hasFinite = true;
+                                }
+                            }
+                            if (hasFinite &&
+                                !std::equal(
+                                    thresholds.begin(), thresholds.end(),
+                                    newThresholds.begin(), newThresholds.end()))
+                            {
+                                thresholds = newThresholds;
+                                if (show)
+                                {
+                                    thresholds::updateThresholds(this);
+                                }
+                                capThresholdRetries = 0;
+                            }
+                        }
+                    }
+                }
+            }
         }
         catch (const std::invalid_argument&)
         {
